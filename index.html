@@ -688,7 +688,7 @@
                             <!-- Option value="" is handled dynamically or loaded in javascript -->
                         </select>
                     </div>
-                    <div id="new-case-ref-date-container" class="space-y-1.5 hidden">
+                    <div id="new-case-ref-date-container" class="space-y-1.5">
                         <label class="text-xs sm:text-sm text-slate-400 font-semibold uppercase" data-i18n="referenceDate">出發日期 (基準日)</label>
                         <input type="date" id="new-case-ref-date" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
                     </div>
@@ -4844,11 +4844,10 @@
                     }
                 }
             } else {
-                if (refDateContainer) refDateContainer.classList.add('hidden');
+                if (refDateContainer) refDateContainer.classList.remove('hidden');
                 if (groupsContainer) groupsContainer.classList.remove('hidden');
                 if (refDateInput) {
                     refDateInput.required = false;
-                    refDateInput.value = "";
                 }
                 if (descInput) {
                     descInput.value = "";

@@ -1601,6 +1601,30 @@ function getOrCreateSubFolder(parentFolder, folderName) {
 }
 
 /**
+ * Extract { yearStr, monthStr } from a date string or title/folderName text.
+ * Supports YYYY-MM-DD, YYYY/MM/DD, YYYY-M-D, YYYY/M/D, and 8-digit YYYYMMDD.
+ */
+function extractYearMonthFromText(text) {
+  if (!text) return null;
+  const str = String(text).trim();
+  let m = str.match(/(20\d{2})[-\/](\d{1,2})(?:[-\/]\d{1,2})?/);
+  if (m) {
+    const year = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    if (month >= 1 && month <= 12) {
+      return { yearStr: year + "年", monthStr: month + "月" };
+    }
+  }
+  m = str.match(/(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/);
+  if (m) {
+    const year = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    return { yearStr: year + "年", monthStr: month + "月" };
+  }
+  return null;
+}
+
+/**
  * Auto-create case main folder under [Year]年 -> [Month]月 (or '未定出發日')
  * with 4 standard subdirectories (TKT, LOCAL, PP, INS),
  * and update drive_url in Supabase via REST API (PATCH).
@@ -1613,18 +1637,46 @@ function createDriveFolder(caseId, folderName, referenceDate) {
     }
     const rootFolder = DriveApp.getFolderById(parentId);
 
-    // Determine target parent folder based on referenceDate (YYYY-MM-DD)
-    let targetParentFolder;
-    const refStr = referenceDate ? String(referenceDate).trim() : "";
-    const parts = refStr ? refStr.split(/[-\/]/) : [];
-    const parsedYear = parts.length >= 2 ? parseInt(parts[0], 10) : NaN;
-    const parsedMonth = parts.length >= 2 ? parseInt(parts[1], 10) : NaN;
+    const supabaseUrl = PropertiesService.getScriptProperties().getProperty("SUPABASE_URL") || SUPABASE_URL;
+    const supabaseKey = PropertiesService.getScriptProperties().getProperty("SUPABASE_ANON_KEY") || SUPABASE_ANON_KEY;
 
-    if (!isNaN(parsedYear) && !isNaN(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12) {
-      const yearStr = parts[0] + "年";
-      const monthStr = parsedMonth + "月";
-      const yearFolder = getOrCreateSubFolder(rootFolder, yearStr);
-      targetParentFolder = getOrCreateSubFolder(yearFolder, monthStr);
+    // 3-layer fallback to determine Year/Month reliably (even for cached old clients or template-less cases):
+    // Layer 1: referenceDate passed directly from frontend
+    let ym = extractYearMonthFromText(referenceDate);
+
+    // Layer 2: Query Supabase cases table by caseId if referenceDate was not passed
+    if (!ym && caseId) {
+      try {
+        const getUrl = `${supabaseUrl}/rest/v1/cases?id=eq.${caseId}&select=reference_date,title`;
+        const getRes = UrlFetchApp.fetch(getUrl, {
+          method: "get",
+          headers: {
+            "apikey": supabaseKey,
+            "Authorization": "Bearer " + supabaseKey
+          },
+          muteHttpExceptions: true
+        });
+        if (getRes.getResponseCode() === 200) {
+          const rows = JSON.parse(getRes.getContentText());
+          if (rows && rows.length > 0) {
+            ym = extractYearMonthFromText(rows[0].reference_date) || extractYearMonthFromText(rows[0].title);
+          }
+        }
+      } catch (lookupErr) {
+        console.warn("Supabase reference_date lookup failed: " + lookupErr.toString());
+      }
+    }
+
+    // Layer 3: Extract date pattern from folderName (e.g. "2026-07-15_XXX" or "20260715_XXX")
+    if (!ym) {
+      ym = extractYearMonthFromText(folderName);
+    }
+
+    // Determine target parent folder
+    let targetParentFolder;
+    if (ym) {
+      const yearFolder = getOrCreateSubFolder(rootFolder, ym.yearStr);
+      targetParentFolder = getOrCreateSubFolder(yearFolder, ym.monthStr);
     } else {
       targetParentFolder = getOrCreateSubFolder(rootFolder, "未定出發日");
     }
@@ -1641,8 +1693,6 @@ function createDriveFolder(caseId, folderName, referenceDate) {
     const folderUrl = caseFolder.getUrl();
 
     // Update Supabase cases table via REST API (PATCH)
-    const supabaseUrl = PropertiesService.getScriptProperties().getProperty("SUPABASE_URL") || SUPABASE_URL;
-    const supabaseKey = PropertiesService.getScriptProperties().getProperty("SUPABASE_ANON_KEY") || SUPABASE_ANON_KEY;
     const patchUrl = `${supabaseUrl}/rest/v1/cases?id=eq.${caseId}`;
     const options = {
       method: "patch",

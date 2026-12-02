@@ -1,5 +1,5 @@
 // CaseFlow OS - Service Worker (PWA)
-const CACHE_NAME = 'caseflow-v3.5.2';
+const CACHE_NAME = 'caseflow-v3.5.3';
 
 // Essential assets to precache on install
 const PRECACHE_ASSETS = [
