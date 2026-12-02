@@ -4936,13 +4936,19 @@
             if (res) {
                 // Background trigger Google Drive folder creation with 4 standard subdirectories (TKT, LOCAL, PP, INS)
                 const createdCaseId = res.caseId || (res.case && res.case.id);
+                const createdRefDate = (res.case && res.case.reference_date) || payload.reference_date || '';
                 if (createdCaseId) {
-                    const folderName = `${payload.reference_date || ''}_${payload.title}`.trim();
+                    const folderName = createdRefDate ? `${createdRefDate}_${payload.title}`.trim() : payload.title.trim();
                     fetch(GAS_WEBAPP_URL, {
                         method: 'POST',
                         mode: 'no-cors',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ action: 'createDriveFolder', caseId: createdCaseId, folderName: folderName })
+                        body: JSON.stringify({
+                            action: 'createDriveFolder',
+                            caseId: createdCaseId,
+                            folderName: folderName,
+                            referenceDate: createdRefDate
+                        })
                     }).catch(err => console.warn('Background folder creation triggered', err));
                 }
                 titleInput.value = '';

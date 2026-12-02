@@ -512,7 +512,11 @@ function handleRequest(action, params) {
     const targetUserId = getInt(params.userId || params.user_id || params.id);
     return deleteUser(targetUserId);
   } else if (action === "createDriveFolder") {
-    return createDriveFolder(getInt(params.caseId || params.case_id), params.folderName || params.folder_name);
+    return createDriveFolder(
+      getInt(params.caseId || params.case_id),
+      params.folderName || params.folder_name,
+      params.referenceDate || params.reference_date || ""
+    );
   } else {
     throw new Error("Unknown action: " + action);
   }
@@ -1586,18 +1590,47 @@ function testOrAuthorizeDrive() {
 }
 
 /**
- * Auto-create case main folder and 4 standard subdirectories (TKT, LOCAL, PP, INS)
+ * Get existing subfolder by name under parentFolder, or create it if not found.
+ */
+function getOrCreateSubFolder(parentFolder, folderName) {
+  const folders = parentFolder.getFoldersByName(folderName);
+  if (folders.hasNext()) {
+    return folders.next();
+  }
+  return parentFolder.createFolder(folderName);
+}
+
+/**
+ * Auto-create case main folder under [Year]年 -> [Month]月 (or '未定出發日')
+ * with 4 standard subdirectories (TKT, LOCAL, PP, INS),
  * and update drive_url in Supabase via REST API (PATCH).
  */
-function createDriveFolder(caseId, folderName) {
+function createDriveFolder(caseId, folderName, referenceDate) {
   try {
     let parentId = PropertiesService.getScriptProperties().getProperty("PARENT_FOLDER_ID") || PARENT_FOLDER_ID;
     if (!parentId || parentId === "貼上你的母資料夾ID") {
       parentId = "1VH0znKP7xmG_UKF4BcqV6hb6c7c_BwMI";
     }
     const rootFolder = DriveApp.getFolderById(parentId);
+
+    // Determine target parent folder based on referenceDate (YYYY-MM-DD)
+    let targetParentFolder;
+    const refStr = referenceDate ? String(referenceDate).trim() : "";
+    const parts = refStr ? refStr.split(/[-\/]/) : [];
+    const parsedYear = parts.length >= 2 ? parseInt(parts[0], 10) : NaN;
+    const parsedMonth = parts.length >= 2 ? parseInt(parts[1], 10) : NaN;
+
+    if (!isNaN(parsedYear) && !isNaN(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12) {
+      const yearStr = parts[0] + "年";
+      const monthStr = parsedMonth + "月";
+      const yearFolder = getOrCreateSubFolder(rootFolder, yearStr);
+      targetParentFolder = getOrCreateSubFolder(yearFolder, monthStr);
+    } else {
+      targetParentFolder = getOrCreateSubFolder(rootFolder, "未定出發日");
+    }
+
     const safeFolderName = (folderName && String(folderName).trim()) ? String(folderName).trim() : ("Case_" + caseId);
-    const caseFolder = rootFolder.createFolder(safeFolderName);
+    const caseFolder = targetParentFolder.createFolder(safeFolderName);
     
     // Auto-create 4 standard subdirectories: TKT, LOCAL, PP, INS
     const subFolders = ['TKT', 'LOCAL', 'PP', 'INS'];
@@ -1631,6 +1664,7 @@ function createDriveFolder(caseId, folderName) {
       status: "success",
       caseId: caseId,
       drive_url: folderUrl,
+      parentFolder: targetParentFolder.getName(),
       subFolders: subFolders,
       supabaseStatus: resCode,
       supabaseResponse: resText
